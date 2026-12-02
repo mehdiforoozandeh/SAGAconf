@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 
+import numpy as np
 import pytest
 
 from sagaconf._utils import mp_inplace_binning
@@ -63,3 +64,15 @@ def test_segway_aligned_states_with_wide_intervals_pass(tmp_path):
     d = _segway_dir(tmp_path, ["chr1\t0\t300\t50\n", "chr1\t0\t100\t50\nchr1\t100\t300\t50\n"])
     parsed = mp_inplace_binning(d, 100)
     assert list(parsed["posterior1"]) == [0.5, 0.5, 0.5]
+
+
+def test_frame_bytes_counts_extension_dtypes():
+    # pandas 3 reads string columns as StringDtype, which has no itemsize; full mode's memory
+    # estimate then raised AttributeError in the sample and genome-wide steps.
+    import pandas as pd
+    from sagaconf._fork import frame_bytes
+    df = pd.DataFrame({"chr": pd.array(["chr1", "chr2", "chr3"], dtype="string"),
+                       "start": np.array([0, 200, 400], dtype=np.int64),
+                       "p": np.array([0.5, 0.25, 0.125], dtype=np.float32)})
+    assert frame_bytes(df) == 3 * (8 + 8 + 4)
+    assert frame_bytes(df, df.astype({"chr": object})) == 2 * 3 * (8 + 8 + 4)
