@@ -45,15 +45,20 @@ def parse_posteriors(posteriordir, resolution, savedir, saga, out_format="bed"):
 
 def run_sagaconf(base, verif, savedir, mode="full", base_mnemonics="NA", verif_mnemonics="NA",
                  chr21_only=False, window_size=1000, iou_threshold=0.75, repr_threshold=0.8,
-                 merge_k=-1, verbose=False, ccre_file=None, meuleman_file=None):
+                 merge_k=-1, verbose=False, ccre_file=None, meuleman_file=None, processes=None):
     """Compare a base and a verification annotation; write the results to savedir.
 
     base, verif: parsed posterior files (.bed or .csv), as written by `sagaconf parse`.
     base_mnemonics, verif_mnemonics: state-name files, or "NA" for none.
     ccre_file, meuleman_file: region files for mode "active-regions"; the Meuleman step
     is skipped when meuleman_file is None.
+    processes: at most this many processes at once (1: no parallel processes); None uses
+    one per CPU that the run may use.
     Returns the analysis steps that failed in mode "full" (empty when all succeeded).
     """
+    if processes is not None and processes < 1:
+        raise ValueError("processes must be 1 or more, got %r" % (processes,))
+    _fork.MAX_PROCESSES = processes
     os.makedirs(savedir, exist_ok=True)
     # Work on copies inside savedir; they are removed at the end.
     replicate_1_dir = savedir + "/base_replicate"
@@ -318,8 +323,10 @@ running time and memory (version 1.2.0, genome-wide GM12878, 16 states, 24 CPUs)
   -s         reads the whole files but analyses chr21 only: about 1 to 2 minutes.
   On Linux with 2 or more CPUs, independent analysis steps run in parallel
   processes, kept within 65% of the memory limit (the Slurm or cgroup limit, else
-  the free memory of the machine). The output is the same as with one CPU; to use
-  one process, run on one CPU (for example `taskset -c 0 sagaconf run ...`).
+  the free memory of the machine). The output is the same as with one CPU.
+  -p N caps the processes at N, and -p 1 uses one process. Each run sets its
+  memory limit alone: give runs that share one machine or allocation -p 1, or
+  separate allocations.
   While it runs, OUTDIR holds a copy of both input files (removed at the end).
 
 main outputs (in OUTDIR):
@@ -345,6 +352,13 @@ examples:
 def _hidden_alias(parser, flag, dest, **kw):
     """Accept an old flag name without listing it in --help."""
     parser.add_argument(flag, dest=dest, help=argparse.SUPPRESS, default=argparse.SUPPRESS, **kw)
+
+
+def _positive_int(text):
+    n = int(text)
+    if n < 1:
+        raise argparse.ArgumentTypeError("must be 1 or more, got %d" % n)
+    return n
 
 
 def build_parser():
@@ -401,6 +415,9 @@ def build_parser():
                    help="merge base states down to K states")
     r.add_argument("--ccre-file", help="cCRE BED file; required for --mode active-regions")
     r.add_argument("--meuleman-file", help="Meuleman et al. DHS index for --mode active-regions (optional)")
+    r.add_argument("-p", "--processes", type=_positive_int, default=None, metavar="N",
+                   help="run at most N processes at once; 1 runs the steps one after another "
+                        "[default: one per CPU the run may use]")
     r.add_argument("-v", "--verbose", action="store_true", help="report which analysis steps failed")
     # Old SAGAconf.py flag names keep working.
     for flag, dest in (("--verbosity", "verbose"), ("--base_mnemonics", "base_mnemonics"),
@@ -441,7 +458,7 @@ def main(argv=None):
                          chr21_only=args.chr21_only, window_size=args.window_size,
                          iou_threshold=args.iou_threshold, repr_threshold=args.repr_threshold,
                          merge_k=args.merge_k, verbose=args.verbose, ccre_file=args.ccre_file,
-                         meuleman_file=args.meuleman_file))
+                         meuleman_file=args.meuleman_file, processes=args.processes))
         _exit_if_failed(failed)
 
 
