@@ -157,9 +157,12 @@ needs: the input and mnemonics formats, the main outputs, the cost, and the exit
 
   On Linux with 2 or more CPUs, SAGAconf runs independent analysis steps in parallel
   processes. It keeps them within 65% of the memory limit: the Slurm or cgroup limit, else
-  the free memory of the machine. The output is the same as with one CPU. To use one
-  process, run on one CPU, for example `taskset -c 0 sagaconf run ...`. While it runs,
-  `OUTDIR` holds a copy of both input files.
+  the free memory of the machine. The output is the same as with one CPU. To cap the
+  number of processes, pass `-p N` (`--processes N`); `-p 1` uses one process. Under a
+  workflow manager, pass the job's CPU count, for example `-p {threads}` in Snakemake.
+  Each run computes its memory limit alone. Runs that share one machine or allocation can
+  therefore use more memory together; give them `-p 1`, or run each in its own
+  allocation. While it runs, `OUTDIR` holds a copy of both input files.
 - **Exit status.** 0 is success. 1 is an error, or, in `full` mode, one or more failed
   analysis steps (stderr lists them; the other steps still ran). 2 is an invalid argument.
 

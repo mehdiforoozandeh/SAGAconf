@@ -31,6 +31,7 @@ import warnings
 FRACTION = 0.65  # of the memory limit (cgroup, else machine) that the process tree may use
 SAVER_BYTES = 512 << 20  # a forked figure save
 MAX_SAVERS = 4  # figure saves pending at once in one step's child
+MAX_PROCESSES = None  # cap on the processes of one run (root + children); None: the CPUs
 
 _S = {"pool": None, "live": {}, "dirs": set(), "parts": set(), "savers": [], "step_child": False,
       "depth": 0, "sig": {}, "seq": 0, "rec": None, "own_dir": None}
@@ -38,14 +39,16 @@ _SIGNALS = ("SIGINT", "SIGTERM", "SIGHUP")
 
 
 def _cpus():
+    """The processes one run may use: the CPUs it may run on, at most MAX_PROCESSES."""
     try:
-        return len(os.sched_getaffinity(0))
+        n = len(os.sched_getaffinity(0))
     except AttributeError:
-        return os.cpu_count() or 1
+        n = os.cpu_count() or 1
+    return n if MAX_PROCESSES is None else min(n, MAX_PROCESSES)
 
 
 def usable():
-    """True where steps can run in forked children (Linux, 2+ CPUs, standard warning display,
+    """True where steps can run in forked children (Linux, 2+ CPUs and processes, standard warning display,
     library deprecation warnings ignored)."""
     return (sys.platform.startswith("linux") and hasattr(os, "fork") and hasattr(os, "memfd_create")
             and _cpus() >= 2 and all(hasattr(warnings, n) for n in (
@@ -150,7 +153,7 @@ class _Pool:
         except BaseException:
             os.close(self.fd)
             raise
-        self.root, self.total, self.cpus = os.getpid(), _budget(), _cpus()
+        self.root, self.total = os.getpid(), _budget()
 
     def reserve(self, nbytes):
         import fcntl  # POSIX only: forked children are used on Linux only
@@ -167,7 +170,7 @@ class _Pool:
                     continue
                 used, n = used + b, n + 1
             # the root process works too: at most cpus - 1 children
-            if free is None or n + 1 >= self.cpus or used + nbytes + _usage(self.root) > self.total:
+            if free is None or n + 1 >= _cpus() or used + nbytes + _usage(self.root) > self.total:
                 return None
             struct.pack_into("qq", self.mm, 16 * free, -os.getpid(), nbytes)
             return free
