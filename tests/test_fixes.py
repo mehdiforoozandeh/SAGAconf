@@ -63,3 +63,25 @@ def test_segway_aligned_states_with_wide_intervals_pass(tmp_path):
     d = _segway_dir(tmp_path, ["chr1\t0\t300\t50\n", "chr1\t0\t100\t50\nchr1\t100\t300\t50\n"])
     parsed = mp_inplace_binning(d, 100)
     assert list(parsed["posterior1"]) == [0.5, 0.5, 0.5]
+
+
+def test_processes_caps_the_parallel_processes(monkeypatch):
+    # Issue #9: -p N caps the processes of a run at N; -p 1 runs no children.
+    from sagaconf import _fork
+    monkeypatch.setattr(_fork, "MAX_PROCESSES", None)
+    cpus = _fork._cpus()
+    monkeypatch.setattr(_fork, "MAX_PROCESSES", 1)
+    assert _fork._cpus() == 1 and not _fork.usable()
+    monkeypatch.setattr(_fork, "MAX_PROCESSES", cpus + 8)
+    assert _fork._cpus() == cpus
+
+
+def test_processes_option_parses_and_rejects_zero():
+    from sagaconf.cli import build_parser
+    args = build_parser().parse_args(["run", "b.bed", "v.bed", "out", "-p", "3"])
+    assert args.processes == 3
+    assert build_parser().parse_args(["run", "b.bed", "v.bed", "out"]).processes is None
+    for bad in ("0", "-1", "x"):
+        with pytest.raises(SystemExit) as e:
+            build_parser().parse_args(["run", "b.bed", "v.bed", "out", "--processes", bad])
+        assert e.value.code == 2
