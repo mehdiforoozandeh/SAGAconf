@@ -59,8 +59,11 @@ def usable():
 
 
 def frame_bytes(*frames):
-    """The bytes of the frames' columns (8 per object cell), from shapes and dtypes only."""
-    return sum(len(df) * sum(dt.itemsize for dt in df.dtypes) for df in frames)
+    """The bytes of the frames' columns (8 per object cell), from shapes and dtypes only.
+
+    A dtype without an itemsize (a pandas extension dtype, such as the str dtype pandas 3
+    gives string columns) counts 8 bytes per cell, as an object column does."""
+    return sum(len(df) * sum(getattr(dt, "itemsize", 8) for dt in df.dtypes) for df in frames)
 
 
 # ---- memory budget shared by the process tree ------------------------------------------------
